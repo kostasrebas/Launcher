@@ -1,0 +1,51 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--a:#8b73ff;--size:22px}body{margin:0;background:#12102b;color:#eeedff;font:16px system-ui,sans-serif;padding:24px 44px 40px 24px}
+#time{font-size:64px;font-weight:200}.app{display:block;font-size:var(--size);padding:12px 0}
+button,input,select{font:inherit;color:inherit;background:#201d4a;border:0;border-radius:12px;padding:11px;margin:3px 0}
+.go{background:var(--a)}form input,form select{width:100%;box-sizing:border-box}
+#az{position:fixed;right:4px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;touch-action:none;color:var(--a);font-size:13px;text-align:center;width:28px}
+[hidden]{display:none!important}
+</style></head><body>
+<div id="time"></div><div id="date"></div>
+<p><button id="logBtn">+ Log</button> <button id="allBtn">All apps</button> <button id="setBtn">Customise</button></p>
+<form id="log" hidden><select name="type"><option value="logs">Study session</option><option value="lectures">Lecture</option><option value="goals">Focus item</option></select>
+<input name="text" placeholder="Subject (or focus item)" required><input name="note" placeholder="Notes or topic">
+<input name="num" type="number" step="0.25" min="0" max="100" placeholder="Hours, or lecture score 0-100"><button class="go">Save on phone</button></form>
+<div id="set" hidden><p>Accent <input type="color" id="a"></p><p>Text size <input type="range" id="size" min="16" max="34"></p>
+<input id="url" placeholder="Laptop address"><p>Tap apps to add or remove favourites:</p></div>
+<div id="list"></div><p><button id="syncBtn">Sync now</button> <span id="status"></span></p><div id="az"></div>
+<script>
+const $=id=>document.getElementById(id),get=(k,d)=>JSON.parse(localStorage.getItem(k))??d,put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+const cfg=get('cfg',{a:'#8b73ff',size:22,url:'http://192.168.1.23:8080',fav:[]});
+let queue=get('queue',[]),letter='',all=false;
+const apps=JSON.parse(phone.apps()).sort((a,b)=>a.n.localeCompare(b.n));
+function draw(){
+  document.documentElement.style.setProperty('--a',cfg.a);document.documentElement.style.setProperty('--size',cfg.size+'px');
+  const editing=!$('set').hidden;
+  const shown=apps.filter(x=>letter?x.n[0].toUpperCase()===letter:all||editing||cfg.fav.includes(x.p));
+  $('list').replaceChildren(...shown.map(x=>{const d=document.createElement('div');d.className='app';d.textContent=(editing&&cfg.fav.includes(x.p)?'★ ':'')+x.n;
+    d.onclick=()=>{if(!editing)return phone.open(x.p);cfg.fav=cfg.fav.includes(x.p)?cfg.fav.filter(p=>p!==x.p):[...cfg.fav,x.p];put('cfg',cfg);draw()};return d}));
+  if(!shown.length)$('list').textContent='No favourites yet. Tap Customise to pick some.';
+  $('status').textContent=queue.length?`${queue.length} waiting to sync`:'All synced';
+}
+function sync(){
+  while(queue.length){const q=queue[0];if(!phone.post(cfg.url+'/api/'+q.table,JSON.stringify(q.data)))break;queue.shift();put('queue',queue)}
+  draw();if(queue.length)$('status').textContent+=' (laptop not reachable)';
+}
+$('log').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),n=+f.num,uid=Date.now()+'-'+Math.random(),date=new Date().toLocaleDateString('en-CA');
+  if(f.type!=='goals'&&(f.num===''||(f.type==='logs'&&(n<=0||n>24))))return alert('Add the hours (up to 24) or the score.');
+  const data=f.type==='logs'?{date,subject:f.text,notes:f.note,hours:n}:f.type==='lectures'?{date,subject:f.text,topic:f.note,score:n}:{title:f.text,priority:2,done:0};
+  queue.push({table:f.type,data:{...data,uid}});put('queue',queue);e.target.reset();e.target.hidden=true;sync()};
+$('logBtn').onclick=()=>$('log').hidden=!$('log').hidden;
+$('allBtn').onclick=()=>{all=!all;letter='';draw()};
+$('setBtn').onclick=()=>{$('set').hidden=!$('set').hidden;letter='';draw()};
+for(const k of ['a','size','url']){$(k).value=cfg[k];$(k).onchange=()=>{cfg[k]=$(k).value.trim();put('cfg',cfg);draw()}}
+$('syncBtn').onclick=sync;
+for(const c of '★ABCDEFGHIJKLMNOPQRSTUVWXYZ'){const s=document.createElement('span');s.textContent=c;s.dataset.c=c;$('az').append(s)}
+const pickLetter=e=>{const t=e.touches[0],s=document.elementFromPoint(t.clientX,t.clientY);if(s&&s.dataset.c){letter=s.dataset.c==='★'?'':s.dataset.c;all=false;draw();scrollTo(0,0)}};
+$('az').ontouchstart=$('az').ontouchmove=pickLetter;
+function clock(){const d=new Date();$('time').textContent=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});$('date').textContent=d.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}
+setInterval(clock,1000);clock();draw();sync();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&queue.length)sync()});
+</script></body></html>
