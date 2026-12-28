@@ -1,0 +1,140 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Study Library</title><link rel="manifest" href="manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef0fb;--card:#fff;--ink:#1b1745;--line:#d9dbf2;--a:#5b3df5;--b:#0fbf9f;--c:#ff5c8a}
+@media(prefers-color-scheme:dark){:root{--bg:#141233;--card:#201d4a;--ink:#eeedff;--line:#38346e;--a:#8b73ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Space Grotesk",system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:16px 16px 40px}h1,h2{margin:8px 0;letter-spacing:-.02em}
+header,.box,details,.entry{background:var(--card);border-radius:18px;padding:16px;margin-bottom:12px}
+header{background:var(--a);color:#fff}progress{width:100%;height:12px;accent-color:var(--b)}
+nav{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}section[hidden]{display:none}
+input,textarea,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+button{cursor:pointer;white-space:nowrap}nav button.on,form button{background:var(--a);color:#fff;border-color:var(--a)}
+form{display:grid;gap:8px;margin-bottom:14px}
+.entry{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}.done span{text-decoration:line-through;opacity:.6}
+#shelf{display:flex;gap:4px;align-items:flex-end;height:185px;overflow-x:auto;border-bottom:8px solid var(--line);margin-bottom:14px}
+.book{flex:0 0 32px;writing-mode:vertical-rl;color:#fff;padding:10px 5px;border-radius:8px 8px 0 0;overflow:hidden;white-space:nowrap}
+.big{font-size:56px;font-weight:700;color:var(--a)}#clock{font-size:64px;font-weight:700}
+.badge{display:inline-block;border:2px solid var(--b);border-radius:99px;padding:4px 12px;margin:3px}.locked{opacity:.4;border-color:var(--line)}
+</style></head><body><main>
+<header><h1 id="level">Study Library</h1><progress id="xp" max="200" value="0"></progress><div id="stats"></div></header>
+<nav><button data-tab="coach">Coach</button><button data-tab="today">Study</button><button data-tab="lecTab">Lectures</button><button data-tab="folders">Subjects</button><button data-tab="examTab">Exams</button><button data-tab="focus">Timer</button></nav>
+<datalist id="names"></datalist>
+<section id="coach"><div class="box"><h2>How you’re doing</h2><div class="big" id="score"></div><div id="verdict"></div></div>
+<div class="box"><h2>Focus on next</h2><div id="advice"></div></div>
+<div class="box"><h2>Today’s quests</h2><div id="quests"></div></div><div class="box"><h2>Badges</h2><div id="badges"></div></div></section>
+<section id="today"><div id="shelf"></div><form id="logs"><input type="date" name="date" required><input name="subject" list="names" placeholder="Subject" required><textarea name="notes" placeholder="What did you study?"></textarea><input type="number" name="hours" min="0.25" max="24" step="0.25" placeholder="Hours" required><button>Save session</button></form><div id="logList"></div>
+<h2>Bucket list</h2><form id="goals"><input name="title" placeholder="What do you need to focus on?" required><select name="priority"><option value="1">High priority</option><option value="2">Medium priority</option><option value="3">Low priority</option></select><button>Add to list</button></form><div id="goalList"></div></section>
+<section id="lecTab"><h2>How did the lecture go?</h2><form id="lectures"><input type="date" name="date" required><input name="subject" list="names" placeholder="Subject" required><input name="topic" placeholder="Topic, and what was unclear" required><input type="number" name="score" min="0" max="100" placeholder="Understanding, 0-100" required><button>Save lecture</button></form><div id="lecList"></div></section>
+<section id="folders"><h2>Subject folders</h2><form id="subjects"><input name="name" placeholder="New subject" required><button>Create folder</button></form><div id="folderList"></div></section>
+<section id="examTab"><h2>Exams</h2><form id="exams"><input name="title" placeholder="Exam name" required><input name="subject" list="names" placeholder="Subject" required><input type="date" name="date" required><button>Add exam</button></form><div id="examList"></div></section>
+<section id="focus" class="box"><h2>Focus timer</h2><div id="clock">25:00</div><button id="start">Start</button> <button id="reset">Reset</button></section>
+</main><script>
+// Phone only: keeps a copy of the data and queues changes while the laptop is off.
+(()=>{
+const LAPTOP='http://192.168.1.23:8080';
+const get=(k,d)=>JSON.parse(localStorage.getItem(k))??d,put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+const cache=()=>get('cache',{logs:[],goals:[],subjects:[],exams:[],lectures:[]});
+let out=get('out',[]);
+const note=document.createElement('div');
+note.style.cssText='text-align:center;opacity:.6;padding:8px';
+function flush(){
+  while(out.length){const r=phone.request(LAPTOP+out[0].path,JSON.stringify(out[0].d));if(!r)break;out.shift();put('out',out)}
+  note.textContent=out.length?out.length+' changes waiting for the laptop':'';document.body.append(note)}
+function view(){
+  const data=cache();
+  for(const {path,d} of out){
+    const [, ,t,id]=path.split('/');
+    if(!id)data[t].push({...d,id:'p'+d.uid});
+    else if(d.delete)data[t]=data[t].filter(x=>String(x.id)!==id);
+    else data[t].forEach(x=>{if(String(x.id)===id)Object.assign(x,d)})}
+  return data}
+window.fetch=async(path,opts)=>{
+  if(opts){
+    const d=JSON.parse(opts.body),[, ,t,id]=path.split('/');
+    const i=id&&id[0]==='p'?out.findIndex(o=>'p'+o.d.uid===id):-1;
+    if(i>=0){if(d.delete)out.splice(i,1);else Object.assign(out[i].d,d)}
+    else out.push({path,d:id?d:{...d,uid:Date.now()+'-'+Math.random().toString(36).slice(2)}});
+    put('out',out);flush();return {ok:true}}
+  flush();
+  const r=phone.request(LAPTOP+'/api/data','');
+  if(r&&r!=='rejected'&&!out.length)put('cache',JSON.parse(r));
+  return {ok:true,json:async()=>view()}};
+const refresh=()=>{if(!document.hidden&&!document.activeElement.matches('input,select,textarea'))load()};
+setInterval(refresh,30000);document.addEventListener('visibilitychange',refresh);
+})();
+</script>
+<script>
+const $=s=>document.querySelector(s);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls||'';e.textContent=text||'';return e};
+const today=()=>new Date().toLocaleDateString('en-CA');
+async function send(path,body){
+  const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(()=>null);
+  if(!r||!r.ok){alert('Could not save. Is the server running?');return false}
+  await load();return true}
+function remove(path){const b=el('button','','Delete');b.onclick=()=>{if(b.textContent==='Delete'){b.textContent='Tap again';return}send(path,{delete:true})};return b}
+function color(s){let h=0;for(const c of s.toLowerCase())h=(h*31+c.charCodeAt(0))%360;return `hsl(${h} 40% 30%)`}
+const opened=new Set();
+const key=s=>s.trim().toLowerCase(),sum=a=>a.reduce((x,y)=>x+y,0),mean=a=>a.length?Math.round(sum(a)/a.length):null;
+const ago=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('en-CA')};
+const entry=(title,lines,path)=>{const e=el('div','entry'),t=el('div');t.append(el('strong','',title),...lines.map(x=>el('div','',x)));e.append(t,remove(path));return e};
+const logRow=l=>entry(l.subject,[`${l.date}, ${l.hours} h`,l.notes],'logs/'+l.id);
+const lecRow=l=>entry(l.subject,[`${l.date}, ${l.score}/100`,l.topic],'lectures/'+l.id);
+async function load(){
+  const d=await (await fetch('/api/data')).json(),now=today();
+  const newest=(a,b)=>b.date.localeCompare(a.date);d.logs.sort(newest);d.lectures.sort(newest);
+  const days=new Set(d.logs.map(l=>l.date));let streak=0;for(let i=days.has(now)?0:1;days.has(ago(i));i++)streak++;
+  const hours=sum(d.logs.map(l=>l.hours)),xp=Math.round(hours*40+d.lectures.length*20+d.goals.filter(g=>g.done).length*30);
+  $('#level').textContent=`Level ${Math.floor(xp/200)+1}`;$('#xp').value=xp%200;
+  $('#stats').textContent=`${200-xp%200} XP to next level, ${streak} day streak, ${hours} hours studied`;
+  const week=d.logs.filter(l=>l.date>ago(7)),lec=mean(d.lectures.slice(0,10).map(l=>l.score));
+  const parts=[Math.min(100,new Set(week.map(l=>l.date)).size*20),Math.min(100,sum(week.map(l=>l.hours))*10)];if(lec!==null)parts.push(lec);
+  const score=d.logs.length||d.lectures.length?mean(parts):null;
+  $('#score').textContent=score===null?'–':score+'/100';
+  $('#verdict').textContent=score===null?'Log a session or a lecture to get your score.':(score>=75?'Strong week. Keep the rhythm.':score>=50?'Solid, with room to grow.':'Slow week. One short session today will help.')+' Based on the last 7 days of study (target: 5 days, 10 hours) and your last 10 lectures.';
+  const names=new Map();
+  for(const n of [...d.subjects.map(s=>s.name),...d.logs.map(l=>l.subject),...d.lectures.map(l=>l.subject),...d.exams.map(x=>x.subject)])if(!names.has(key(n)))names.set(key(n),n.trim());
+  $('#names').replaceChildren(...[...names.values()].map(n=>new Option(n)));
+  const subs=[...names].map(([k,n])=>{
+    const logs=d.logs.filter(l=>key(l.subject)===k),lecs=d.lectures.filter(l=>key(l.subject)===k),sub=d.subjects.find(s=>key(s.name)===k);
+    const rating=sub&&sub.rating!=null?sub.rating:null,u=mean([mean(lecs.map(l=>l.score)),rating].filter(x=>x!==null));
+    const exam=d.exams.filter(x=>key(x.subject)===k&&x.date>=now).map(x=>Math.round((new Date(x.date)-new Date(now))/864e5)).sort((a,b)=>a-b)[0];
+    const idle=logs.length?Math.round((new Date(now)-new Date(logs[0].date))/864e5):null;
+    const need=100-(u??50)+(exam===undefined?0:Math.max(0,30-exam)*3)+Math.min(idle??14,14)*3;
+    const why=[u===null?'not rated yet':`understanding ${u}/100`,idle===null?'never studied':idle<=0?'studied today':`last studied ${idle} days ago`];
+    if(exam!==undefined)why.unshift(`exam in ${exam} days`);
+    return {k,n,logs,lecs,sub,rating,need,why:why.join(', ')}}).sort((a,b)=>b.need-a.need);
+  const goal=d.goals.filter(g=>!g.done).sort((a,b)=>a.priority-b.priority)[0];
+  const tips=subs.slice(0,3).map((s,i)=>el('p','',`${i+1}. ${s.n}: ${s.why}`));if(goal)tips.push(el('p','',`From your bucket list: ${goal.title}`));
+  $('#advice').replaceChildren(...(tips.length?tips:[el('p','','Create a subject folder to get advice.')]));
+  $('#quests').replaceChildren(...[['Study for 1 hour',sum(d.logs.filter(l=>l.date===now).map(l=>l.hours))>=1],['Log a lecture',d.lectures.some(l=>l.date===now)],['Reach a 3 day streak',streak>=3]].map(([t,ok])=>el('p','',(ok?'✅ ':'⬜ ')+t)));
+  $('#badges').replaceChildren(...[['📖 First session',d.logs.length],['🔥 3 day streak',streak>=3],['⏳ 10 hours',hours>=10],['🎓 5 lectures',d.lectures.length>=5],['🏆 Level 5',xp>=800]].map(([t,ok])=>el('span','badge'+(ok?'':' locked'),t)));
+  $('#shelf').replaceChildren(...d.logs.slice(0,60).reverse().map(l=>{const b=el('div','book',l.subject);b.style.background=color(l.subject);b.style.height=Math.min(70+l.hours*22,176)+'px';return b}));
+  $('#logList').replaceChildren(...d.logs.slice(0,5).map(logRow));$('#lecList').replaceChildren(...d.lectures.map(lecRow));
+  $('#goalList').replaceChildren(...d.goals.sort((a,b)=>a.done-b.done||a.priority-b.priority).map(g=>{const e=el('div','entry'+(g.done?' done':'')),c=el('input'),l=el('label');c.type='checkbox';c.checked=!!g.done;c.onchange=()=>send('goals/'+g.id,{done:+c.checked});l.append(c,el('span','',' '+g.title));e.append(l,remove('goals/'+g.id));return e}));
+  $('#folderList').replaceChildren(...[...subs].sort((a,b)=>a.n.localeCompare(b.n)).map(s=>{
+    const f=el('details');f.open=opened.has(s.k);f.ontoggle=()=>f.open?opened.add(s.k):opened.delete(s.k);
+    const r=el('input');r.type='number';r.min=0;r.max=100;r.placeholder='Your rating, 0-100';r.value=s.rating??'';
+    r.onchange=()=>{const v=r.value===''?null:Math.max(0,Math.min(100,+r.value));send(s.sub?'subjects/'+s.sub.id:'subjects',s.sub?{rating:v}:{name:s.n,rating:v})};
+    f.append(el('summary','',s.n+(s.rating===null?'':` (${s.rating}/100)`)),el('p','',`${sum(s.logs.map(l=>l.hours))} hours. ${s.why}`),r,...s.lecs.map(lecRow),...s.logs.map(logRow));
+    if(s.sub&&!s.logs.length&&!s.lecs.length)f.append(remove('subjects/'+s.sub.id));return f}));
+  d.exams.sort((a,b)=>(a.date<now)-(b.date<now)||a.date.localeCompare(b.date));
+  $('#examList').replaceChildren(...d.exams.map(x=>{const n=Math.round((new Date(x.date)-new Date(now))/864e5);
+    const e=entry(x.title,[x.subject,x.date,n>0?`${n} days left`:n===0?'Today':'Done'],'exams/'+x.id);
+    const g=el('input');g.placeholder='Grade';g.value=x.grade||'';g.onchange=()=>send('exams/'+x.id,{grade:g.value});e.firstChild.append(g);return e}));
+}
+const setDates=()=>document.querySelectorAll('[type=date]').forEach(i=>{if(i.closest('form').id!=='exams')i.value=today()});
+for(const f of document.forms)f.onsubmit=async ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(f));
+  if(f.id==='goals'){d.priority=+d.priority;d.done=0}
+  if(d.hours)d.hours=+d.hours;if(d.score)d.score=+d.score;
+  if(await send(f.id,d)){f.reset();setDates()}};
+function show(id){document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==id);document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id))}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+let left=1500,end=0,tick;
+const draw=()=>$('#clock').textContent=`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`;
+function stop(){clearInterval(tick);tick=0;$('#start').textContent='Start'}
+$('#start').onclick=()=>{if(tick)return stop();end=Date.now()+left*1000;$('#start').textContent='Pause';tick=setInterval(()=>{left=Math.max(0,Math.round((end-Date.now())/1000));draw();if(!left){stop();alert('Time for a break.')}},250)};
+$('#reset').onclick=()=>{stop();left=1500;draw()};
+setDates();show('coach');load();
+</script></body></html>
